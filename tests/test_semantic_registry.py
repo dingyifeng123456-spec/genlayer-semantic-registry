@@ -95,11 +95,17 @@ def _install_genlayer_stub():
             return self.exec_prompt_handler(prompt)
 
     class _EqPrinciple:
+        def __init__(self):
+            self.last_comparative_principle = ""
+            self.last_comparative_output = ""
+
         def strict_eq(self, fn):
             return fn()
 
         def prompt_comparative(self, fn, principle: str):
-            return fn()
+            self.last_comparative_principle = principle
+            self.last_comparative_output = fn()
+            return self.last_comparative_output
 
     class _Public:
         @staticmethod
@@ -224,6 +230,45 @@ class TestSemanticRegistry(unittest.TestCase):
         self.gl_mod.gl.message.sender_address = self.owner
         self.reg.revoke_entry("item-1", "Deprecated artifact")
         self.assertEqual(self.reg.get_entry("item-1")["status"], "REVOKED")
+
+    def test_comparative_principle_enforces_cutoff_agreement_at_boundary(self):
+        import json
+
+        self.gl_mod.gl.message.sender_address = self.owner
+        default_reg = self.mod.SemanticRegistry()  # default cutoff = 60
+
+        # Score 59 -> passes_cutoff must be False and principle must require agreement on passes_cutoff
+        self.gl_mod.gl.message.sender_address = self.alice
+        self.gl_mod.gl.nondet.exec_prompt_handler = (
+            lambda prompt: '{"compliant": true, "category": "tool", "quality_score": 59, "reason": "Borderline below cutoff"}'
+        )
+        status_59 = default_reg.submit_entry("tool-59", "Tool 59", "https://example.com/t59", "tool")
+        self.assertEqual(status_59, "REJECTED")
+        out_59 = json.loads(self.gl_mod.gl.eq_principle.last_comparative_output)
+        self.assertFalse(out_59["passes_cutoff"])
+        principle = self.gl_mod.gl.eq_principle.last_comparative_principle
+        self.assertIn("passes_cutoff", principle)
+        self.assertIn("60", principle)
+        self.assertIn("opposite sides", principle)
+
+        # Score 60 -> passes_cutoff must be True and status VERIFIED
+        self.gl_mod.gl.nondet.exec_prompt_handler = (
+            lambda prompt: '{"compliant": true, "category": "tool", "quality_score": 60, "reason": "Meets cutoff"}'
+        )
+        status_60 = default_reg.submit_entry("tool-60", "Tool 60", "https://example.com/t60", "tool")
+        self.assertEqual(status_60, "VERIFIED")
+        out_60 = json.loads(self.gl_mod.gl.eq_principle.last_comparative_output)
+        self.assertTrue(out_60["passes_cutoff"])
+
+        # Challenge also uses the same cutoff-enforced comparative principle (score 59 -> REVOKED)
+        self.gl_mod.gl.message.sender_address = self.bob
+        self.gl_mod.gl.nondet.exec_prompt_handler = (
+            lambda prompt: '{"compliant": true, "category": "tool", "quality_score": 59, "reason": "Dropped below cutoff"}'
+        )
+        challenged = default_reg.challenge_entry("tool-60")
+        self.assertEqual(challenged, "REVOKED")
+        out_chal = json.loads(self.gl_mod.gl.eq_principle.last_comparative_output)
+        self.assertFalse(out_chal["passes_cutoff"])
 
 
 if __name__ == "__main__":

@@ -259,6 +259,7 @@ class SemanticRegistry(gl.Contract):
 
         rubric = self.policy_rubric
         allowed_csv = self.allowed_categories_csv
+        cutoff = int(self.min_quality_score)
 
         # Stage 2: Comparative LLM policy evaluation over rendered page content.
         def evaluate_policy() -> str:
@@ -268,18 +269,38 @@ class SemanticRegistry(gl.Contract):
                 f"Title: {title}\n"
                 f"Claimed category: {claimed_category}\n"
                 f"Allowed categories: {allowed_csv}\n"
+                f"Minimum passing quality_score cutoff: {cutoff}\n"
                 f"Policy rubric: {rubric}\n"
                 f"Fetched page excerpt:\n{rendered}\n\n"
                 "Respond ONLY with valid JSON matching:\n"
                 '{"compliant": true | false, "category": "<one allowed category>", '
-                '"quality_score": <integer 0..100>, "reason": "<concise explanation under 140 chars>"}'
+                '"quality_score": <integer 0..100>, "passes_cutoff": true | false, '
+                '"reason": "<concise explanation under 140 chars>"}\n'
+                f"Set passes_cutoff to true if and only if compliant is true and quality_score >= {cutoff}."
             )
-            return gl.nondet.exec_prompt(prompt)
+            raw = gl.nondet.exec_prompt(prompt)
+            parsed_local = json.loads(_strip_code_fences(raw))
+            local_compliant = bool(parsed_local.get("compliant", False))
+            local_cat = str(parsed_local.get("category", "")).strip().lower()
+            local_score = int(parsed_local.get("quality_score", 0))
+            local_reason = str(parsed_local.get("reason", "")).strip()[:160]
+            return json.dumps(
+                {
+                    "compliant": local_compliant,
+                    "category": local_cat,
+                    "quality_score": local_score,
+                    "passes_cutoff": bool(local_compliant and local_score >= cutoff),
+                    "reason": local_reason,
+                },
+                sort_keys=True,
+            )
 
         raw_eval = gl.eq_principle.prompt_comparative(
             evaluate_policy,
-            "Both evaluations must agree on 'compliant' (boolean), 'category' (exact string), "
-            "and 'quality_score' within +/- 10 points.",
+            f"Both evaluations must agree on 'compliant' (exact boolean), "
+            f"'passes_cutoff' (exact boolean: whether compliant is true and quality_score >= {cutoff}), "
+            f"'category' (exact string), and 'quality_score' within +/- 10 points. "
+            f"Evaluations on opposite sides of the {cutoff} cutoff (one >= {cutoff} and one < {cutoff}) DO NOT agree.",
         )
 
         parsed = json.loads(_strip_code_fences(raw_eval))
@@ -291,6 +312,8 @@ class SemanticRegistry(gl.Contract):
         score = int(parsed.get("quality_score", 0))
         if score < 0 or score > 100:
             raise ValueError(f"quality_score out of range: {score}")
+        if "passes_cutoff" in parsed and bool(parsed["passes_cutoff"]) != (compliant and score >= cutoff):
+            raise ValueError("Inconsistent passes_cutoff flag in evaluation")
         reason = str(parsed.get("reason", "")).strip()[:160]
         if not reason:
             raise ValueError("Evaluation reason must not be empty")
