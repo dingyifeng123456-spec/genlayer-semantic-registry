@@ -12,7 +12,7 @@ Every submission or challenge executes a two-stage consensus pipeline:
    - Verifies that `source_url` responds with HTTP `2xx` and non-trivial body content (`>= 20` chars) before running LLM adjudication.
 2. **Comparative Policy Evaluation (`gl.eq_principle.prompt_comparative` + `gl.nondet.web.render` + `gl.nondet.exec_prompt`)**
    - Each validator renders `source_url` and evaluates the submission against `policy_rubric` and `allowed_categories_csv`.
-   - Validators must agree on `compliant` (bool), `category` (one of the configured allowed categories), and `quality_score` (within `+/- 10` points), ensuring deterministic gating via `quality_score >= min_quality_score`.
+   - Validators must agree on `compliant` (bool), `passes_cutoff` (bool: whether `compliant` is true and `quality_score >= min_quality_score`), `category` (one of the configured allowed categories), and `quality_score` (within `+/- 10` points), ensuring deterministic gating across boundary scores.
 
 ## Lifecycle & Anti-Spam Design
 
@@ -47,11 +47,11 @@ python3 -m unittest discover -s tests -v
 ## Live Studio Deployment
 
 - **Network:** GenLayer Studio (`v0.123.9`, Full Consensus)
-- **Contract Address:** `0x35A3846a79d38642953ef13e52FfB5955bF7e86e`
-- **Explorer:** https://explorer-studio.genlayer.com/address/0x35A3846a79d38642953ef13e52FfB5955bF7e86e
-- **Deploy Tx:** `0x4c3f40bb7fa66d9fc52a2199604a10572683129386889242c200add91ec8ce9b`
+- **Contract Address:** `0x4835c80D207F6100B1F3bD9A1cBDCE6e46B4F98E`
+- **Explorer:** https://explorer-studio.genlayer.com/address/0x4835c80D207F6100B1F3bD9A1cBDCE6e46B4F98E
+- **Deploy Tx:** `0xd956ffeef661b2320e458e40daf6f8e080adfbf19411007cc1ca84bd6ba84c75`
 - **Verified Call:**
-  - `submit_entry("example-doc", "Example Domain", "https://example.org", "research")`: `0x8a69b08374b5aa55b921bd6308ebbf0fc4eafdcc64f160bff6c301af5475c54f` (consensus evaluated placeholder site at score `25 < 60` and transitioned to `REJECTED`)
+  - `submit_entry("genlayer-sla-oracle", "GenLayer SLA Oracle", "https://github.com/dingyifeng123456-spec/genlayer-sla-oracle", "contract")`: `0xe058c00815e697bd754a0d5bd50e9187b2b8075947e99d3958471cc4f305204a` (consensus evaluated at score `85 >= 60` and transitioned to `VERIFIED`)
 
 ## Limitations
 
